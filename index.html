@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AETHER — Voice Avatar</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&family=Playfair+Display:wght@400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: rgba(255,255,255,0.04);
+    --surface-hover: rgba(255,255,255,0.08);
+    --border: rgba(255,255,255,0.08);
+    --text: #e8e6e1;
+    --text-dim: rgba(255,255,255,0.4);
+    --accent: #6ee7b7;
+    --danger: #f87171;
+    --danger-glow: rgba(248,113,113,0.3);
+  }
+
+  html, body { width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; overflow: hidden; }
+
+  #experience { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #experience::before { content: ''; position: absolute; inset: -50%; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"); pointer-events: none; }
+
+  .ambient-orb { position: fixed; border-radius: 50%; filter: blur(120px); pointer-events: none; opacity: 0.15; }
+  .ambient-orb.a1 { width: 500px; height: 500px; background: radial-gradient(circle, #6ee7b7, transparent 70%); top: -10%; left: -10%; animation: orbFloat1 20s ease-in-out infinite; }
+  .ambient-orb.a2 { width: 400px; height: 400px; background: radial-gradient(circle, #3b82f6, transparent 70%); bottom: -10%; right: -10%; animation: orbFloat2 25s ease-in-out infinite; }
+  .ambient-orb.a3 { width: 300px; height: 300px; background: radial-gradient(circle, #a78bfa, transparent 70%); top: 50%; left: 50%; transform: translate(-50%, -50%); animation: orbFloat3 18s ease-in-out infinite; }
+  @keyframes orbFloat1 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(60px,40px); } }
+  @keyframes orbFloat2 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(-50px,-30px); } }
+  @keyframes orbFloat3 { 0%,100% { transform: translate(-50%,-50%) scale(1); } 50% { transform: translate(-50%,-50%) scale(1.3); } }
+
+  #avatar-canvas { width: 360px; height: 360px; border-radius: 50%; position: relative; z-index: 2; }
+
+  #status-bar { margin-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 2; }
+  #status-text { font-size: 13px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; transition: color 0.3s; }
+  #status-text.speaking { color: var(--accent); }
+  #status-text.listening { color: #60a5fa; }
+
+  #transcript-box { margin-top: 16px; max-width: 500px; width: 90vw; max-height: 120px; overflow-y: auto; text-align: center; z-index: 2; scrollbar-width: none; }
+  #transcript-box::-webkit-scrollbar { display: none; }
+  .transcript-line { font-size: 14px; color: var(--text-dim); line-height: 1.6; animation: fadeUp 0.3s ease both; margin-bottom: 4px; }
+  .transcript-line.agent { color: var(--text); font-style: italic; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } }
+
+  #controls { position: fixed; bottom: 40px; display: flex; gap: 16px; z-index: 10; }
+  .ctrl-btn { width: 60px; height: 60px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); backdrop-filter: blur(20px); color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.25s ease; }
+  .ctrl-btn:hover { background: var(--surface-hover); border-color: rgba(255,255,255,0.15); transform: translateY(-2px); }
+  .ctrl-btn svg { width: 22px; height: 22px; }
+  .ctrl-btn.end-call { background: rgba(248,113,113,0.15); border-color: rgba(248,113,113,0.3); color: var(--danger); }
+  .ctrl-btn.end-call:hover { background: rgba(248,113,113,0.25); box-shadow: 0 0 25px var(--danger-glow); }
+  .ctrl-btn.muted { background: rgba(248,113,113,0.1); border-color: rgba(248,113,113,0.2); color: var(--danger); }
+
+  #glow-ring { position: absolute; width: 380px; height: 380px; border-radius: 50%; border: 2px solid transparent; z-index: 1; transition: border-color 0.5s, box-shadow 0.5s; pointer-events: none; }
+  #glow-ring.speaking { border-color: rgba(110,231,183,0.4); box-shadow: 0 0 60px rgba(110,231,183,0.15), inset 0 0 60px rgba(110,231,183,0.05); }
+  #glow-ring.listening { border-color: rgba(96,165,250,0.4); box-shadow: 0 0 60px rgba(96,165,250,0.15), inset 0 0 60px rgba(96,165,250,0.05); }
+  .avatar-wrapper { position: relative; display: flex; align-items: center; justify-content: center; }
+
+  #top-bar { position: fixed; top: 0; left: 0; right: 0; padding: 20px 28px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
+  #top-bar .brand { font-family: 'Playfair Display', serif; font-size: 18px; font-weight: 600; letter-spacing: 2px; }
+  #top-bar .badge { font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: var(--text-dim); padding: 6px 14px; border: 1px solid var(--border); border-radius: 100px; transition: all 0.3s; }
+
+  #error-toast { position: fixed; bottom: 120px; background: rgba(248,113,113,0.15); border: 1px solid rgba(248,113,113,0.3); backdrop-filter: blur(20px); padding: 12px 24px; border-radius: 14px; font-size: 13px; color: var(--danger); z-index: 100; opacity: 0; transform: translateY(10px); transition: opacity 0.3s, transform 0.3s; pointer-events: none; max-width: 90vw; text-align: center; }
+  #error-toast.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+
+  .vol-meter { display: flex; gap: 3px; align-items: flex-end; height: 18px; }
+  .vol-bar { width: 3px; background: var(--accent); border-radius: 2px; transition: height 0.08s ease; min-height: 3px; }
+
+  /* Start screen */
+  #start-screen {
+    position: fixed; inset: 0; z-index: 200;
+    background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: opacity 0.6s ease, visibility 0.6s ease;
+  }
+  #start-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  #start-screen h1 { font-family: 'Playfair Display', serif; font-size: 36px; font-weight: 600; letter-spacing: -0.5px; margin-bottom: 10px; }
+  #start-screen p { color: var(--text-dim); font-size: 14px; margin-bottom: 40px; max-width: 360px; text-align: center; line-height: 1.6; }
+  .btn-start {
+    width: 80px; height: 80px; border-radius: 50%; border: 2px solid rgba(110,231,183,0.4);
+    background: rgba(110,231,183,0.08); color: #6ee7b7; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.3s ease; position: relative;
+  }
+  .btn-start::before {
+    content: ''; position: absolute; inset: -8px; border-radius: 50%;
+    border: 1px solid rgba(110,231,183,0.15);
+    animation: pulseRing 2s ease-in-out infinite;
+  }
+  @keyframes pulseRing { 0%,100% { transform: scale(1); opacity: 0.5; } 50% { transform: scale(1.12); opacity: 0; } }
+  .btn-start:hover { background: rgba(110,231,183,0.15); transform: scale(1.05); box-shadow: 0 0 40px rgba(110,231,183,0.2); }
+  .btn-start svg { width: 32px; height: 32px; }
+  #start-screen .hint { color: var(--text-dim); font-size: 11px; margin-top: 20px; letter-spacing: 1px; text-transform: uppercase; }
+</style>
+</head>
+<body>
+
+<!-- START SCREEN — user must click to grant mic permission -->
+<div id="start-screen">
+  <h1>Aether</h1>
+  <p>Tap the microphone to start a voice conversation with the AI agent. Microphone access is required.</p>
+  <button class="btn-start" id="btn-start" onclick="userStartConversation()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+    </svg>
+  </button>
+  <div class="hint">Click to allow microphone</div>
+</div>
+
+<div id="experience">
+  <div class="ambient-orb a1"></div>
+  <div class="ambient-orb a2"></div>
+  <div class="ambient-orb a3"></div>
+
+  <div id="top-bar">
+    <div class="brand">AETHER</div>
+    <div class="badge" id="connection-badge">Connecting…</div>
+  </div>
+
+  <div class="avatar-wrapper">
+    <div id="glow-ring"></div>
+    <canvas id="avatar-canvas" width="720" height="720"></canvas>
+  </div>
+
+  <div id="status-bar">
+    <div id="status-text">Initializing…</div>
+    <div class="vol-meter" id="vol-meter">
+      <div class="vol-bar"></div><div class="vol-bar"></div><div class="vol-bar"></div>
+      <div class="vol-bar"></div><div class="vol-bar"></div><div class="vol-bar"></div>
+      <div class="vol-bar"></div><div class="vol-bar"></div><div class="vol-bar"></div>
+    </div>
+  </div>
+
+  <div id="transcript-box"></div>
+
+  <div id="controls">
+    <button class="ctrl-btn" id="btn-mute" onclick="toggleMute()" title="Mute / Unmute">
+      <svg id="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+      </svg>
+      <svg id="mic-off-icon" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="2" y1="2" x2="22" y2="22"/>
+        <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/>
+        <path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
+        <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/>
+      </svg>
+    </button>
+    <button class="ctrl-btn end-call" id="btn-end" onclick="endCall()" title="End conversation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+        <line x1="23" y1="1" x2="1" y2="23"/>
+      </svg>
+    </button>
+  </div>
+
+  <div id="error-toast"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// =====================================================
+// CONFIG — hardcoded agent
+// =====================================================
+const AGENT_ID = 'agent_4601kkkcqrk4eavtdgzpdwpghh5w';
+const WS_URL = 'wss://api.elevenlabs.io/v1/convai/conversation?agent_id=' + AGENT_ID;
+
+// =====================================================
+// STATE
+// =====================================================
+let ws = null;
+let isMuted = false;
+let currentMode = 'listening';
+let audioCtx = null;
+let mediaStream = null;
+let scriptNode = null;
+let micSource = null;
+let audioQueue = [];
+let isPlaying = false;
+let nextPlayTime = 0;
+let outputSampleRate = 16000;
+
+// 3D
+let scene, camera, renderer, headGroup, clock;
+let targetMouthOpen = 0, currentMouthOpen = 0;
+let targetEyeScale = 1, currentEyeScale = 1;
+let blinkTimer = 0, nextBlink = 2;
+let jawMesh, leftEyeMesh, rightEyeMesh, leftPupilMesh, rightPupilMesh;
+let leftBrowMesh, rightBrowMesh;
+
+// =====================================================
+// BOOT — init 3D on load, but wait for user click to start conversation
+// =====================================================
+window.addEventListener('DOMContentLoaded', () => {
+  initThreeJS();
+  animateLoop();
+});
+
+async function userStartConversation() {
+  const startScreen = document.getElementById('start-screen');
+  const hint = startScreen.querySelector('.hint');
+
+  // Check if we're in a secure context
+  if (!window.isSecureContext && location.protocol === 'file:') {
+    hint.textContent = '⚠ Microphone requires a server. Run: python -m http.server';
+    hint.style.color = '#f87171';
+    return;
+  }
+
+  // Check if getUserMedia is available
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    hint.textContent = '⚠ Microphone API not available. Open this file in a new browser tab (not an iframe).';
+    hint.style.color = '#f87171';
+    return;
+  }
+
+  hint.textContent = 'Requesting microphone access…';
+  hint.style.color = '#60a5fa';
+
+  try {
+    // Request mic BEFORE hiding the screen so user sees the prompt context
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true }
+    });
+
+    // Success — hide start screen and proceed
+    startScreen.classList.add('hidden');
+    startConversation();
+
+  } catch (err) {
+    console.error('Mic permission failed:', err);
+    if (err.name === 'NotAllowedError') {
+      hint.innerHTML = '⚠ Microphone permission denied.<br>Please allow mic access and try again.';
+    } else if (err.name === 'NotFoundError') {
+      hint.textContent = '⚠ No microphone found. Please connect one and try again.';
+    } else {
+      hint.textContent = '⚠ ' + err.message;
+    }
+    hint.style.color = '#f87171';
+  }
+}
+
+// =====================================================
+// THREE.JS 3D HEAD
+// =====================================================
+function initThreeJS() {
+  const canvas = document.getElementById('avatar-canvas');
+  scene = new THREE.Scene();
+  clock = new THREE.Clock();
+  camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  camera.position.set(0, 0.2, 5);
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setSize(720, 720);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+
+  scene.add(new THREE.AmbientLight(0x404060, 0.6));
+  const k = new THREE.DirectionalLight(0x6ee7b7, 0.8); k.position.set(2, 3, 4); scene.add(k);
+  const f = new THREE.DirectionalLight(0x3b82f6, 0.4); f.position.set(-3, 1, 2); scene.add(f);
+  const r = new THREE.DirectionalLight(0xa78bfa, 0.5); r.position.set(0, -1, -3); scene.add(r);
+
+  headGroup = new THREE.Group(); scene.add(headGroup);
+
+  headGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 64),
+    new THREE.MeshStandardMaterial({ color: 0x1a1a2e, metalness: 0.3, roughness: 0.6, emissive: 0x0a0a1a, emissiveIntensity: 0.2 })));
+
+  const face = new THREE.Mesh(new THREE.SphereGeometry(1.005, 64, 64, 0, Math.PI*2, 0, Math.PI/2),
+    new THREE.MeshStandardMaterial({ color: 0x1e1e38, metalness: 0.2, roughness: 0.5, emissive: 0x111128, emissiveIntensity: 0.3, transparent: true, opacity: 0.6 }));
+  face.rotation.x = Math.PI/6; headGroup.add(face);
+
+  const eyeM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xddeeff, emissiveIntensity: 0.4, metalness: 0.1, roughness: 0.2 });
+  leftEyeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 32, 32), eyeM); leftEyeMesh.position.set(-0.3, 0.2, 0.88); headGroup.add(leftEyeMesh);
+  rightEyeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 32, 32), eyeM); rightEyeMesh.position.set(0.3, 0.2, 0.88); headGroup.add(rightEyeMesh);
+
+  const pM = new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x6ee7b7, emissiveIntensity: 0.8, metalness: 0.5, roughness: 0.1 });
+  leftPupilMesh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 24, 24), pM); leftPupilMesh.position.set(-0.3, 0.2, 0.99); headGroup.add(leftPupilMesh);
+  rightPupilMesh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 24, 24), pM.clone()); rightPupilMesh.position.set(0.3, 0.2, 0.99); headGroup.add(rightPupilMesh);
+
+  const bM = new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x6ee7b7, emissiveIntensity: 0.5 });
+  leftBrowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.05), bM); leftBrowMesh.position.set(-0.3, 0.42, 0.87); leftBrowMesh.rotation.z = 0.1; headGroup.add(leftBrowMesh);
+  rightBrowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.05), bM.clone()); rightBrowMesh.position.set(0.3, 0.42, 0.87); rightBrowMesh.rotation.z = -0.1; headGroup.add(rightBrowMesh);
+
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x2a2a4a, emissive: 0x1a1a3a, emissiveIntensity: 0.2 }));
+  nose.position.set(0, 0.05, 0.97); nose.rotation.x = -0.3; headGroup.add(nose);
+
+  jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 32, 16, 0, Math.PI*2, 0, Math.PI/2),
+    new THREE.MeshStandardMaterial({ color: 0x111128, emissive: 0x3b82f6, emissiveIntensity: 0.3, metalness: 0.3, roughness: 0.4 }));
+  jawMesh.position.set(0, -0.18, 0.85); jawMesh.rotation.x = Math.PI; jawMesh.scale.set(1.2, 0.5, 0.8); headGroup.add(jawMesh);
+
+  const mg = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x6ee7b7, emissiveIntensity: 1.2, transparent: true, opacity: 0.6 }));
+  mg.position.set(0, -0.2, 0.82); headGroup.add(mg);
+
+  const eM = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, emissive: 0x3b82f6, emissiveIntensity: 0.2 });
+  const le = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), eM); le.position.set(-0.95, 0.15, 0); le.scale.set(0.5, 0.8, 0.6); headGroup.add(le);
+  const re = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), eM.clone()); re.position.set(0.95, 0.15, 0); re.scale.set(0.5, 0.8, 0.6); headGroup.add(re);
+
+  headGroup.position.y = 0.1;
+}
+
+// =====================================================
+// ANIMATION LOOP
+// =====================================================
+function animateLoop() {
+  requestAnimationFrame(animateLoop);
+  if (!headGroup) return;
+  const dt = clock.getDelta(), t = clock.getElapsedTime();
+
+  headGroup.rotation.y = Math.sin(t * 0.5) * 0.08;
+  headGroup.rotation.x = Math.sin(t * 0.3) * 0.04;
+  headGroup.rotation.z = Math.sin(t * 0.7) * 0.02;
+  headGroup.position.y = 0.1 + Math.sin(t * 0.8) * 0.02;
+
+  blinkTimer += dt;
+  if (blinkTimer > nextBlink) { targetEyeScale = 0.05; setTimeout(() => { targetEyeScale = 1; }, 120); blinkTimer = 0; nextBlink = 2 + Math.random() * 4; }
+  currentEyeScale += (targetEyeScale - currentEyeScale) * 0.3;
+  leftEyeMesh.scale.y = rightEyeMesh.scale.y = leftPupilMesh.scale.y = rightPupilMesh.scale.y = currentEyeScale;
+
+  currentMouthOpen += (targetMouthOpen - currentMouthOpen) * 0.25;
+  jawMesh.scale.y = 0.5 + currentMouthOpen * 0.8;
+  jawMesh.position.y = -0.18 - currentMouthOpen * 0.08;
+  leftBrowMesh.position.y = rightBrowMesh.position.y = 0.42 + currentMouthOpen * 0.04;
+
+  const gp = currentMode === 'speaking' ? 0.8 + Math.sin(t * 4) * 0.4 : 0.5 + Math.sin(t * 2) * 0.2;
+  leftPupilMesh.material.emissiveIntensity = rightPupilMesh.material.emissiveIntensity = gp;
+  const tc = currentMode === 'speaking' ? new THREE.Color(0x6ee7b7) : new THREE.Color(0x60a5fa);
+  leftPupilMesh.material.emissive.lerp(tc, 0.05);
+  rightPupilMesh.material.emissive.lerp(tc, 0.05);
+
+  renderer.render(scene, camera);
+}
+
+// =====================================================
+// WEBSOCKET CONVERSATION (Direct API — zero dependencies)
+// =====================================================
+async function startConversation() {
+  updateStatus('connecting');
+
+  try {
+    // mediaStream is already acquired from userStartConversation()
+
+    // AudioContext for playback + mic processing (must be created in user gesture context)
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // Resume in case it's suspended (Safari)
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    nextPlayTime = 0;
+
+    // Open WebSocket
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+      console.log('[WS] Connected');
+      ws.send(JSON.stringify({ type: 'conversation_initiation_client_data' }));
+    };
+
+    ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+
+    ws.onerror = (err) => {
+      console.error('[WS] Error:', err);
+      showError('WebSocket error — is the agent public with auth disabled?');
+    };
+
+    ws.onclose = (ev) => {
+      console.log('[WS] Closed:', ev.code, ev.reason);
+      setBadge('Disconnected', false);
+      updateStatus('disconnected');
+      stopMic();
+    };
+
+  } catch (err) {
+    console.error('Start failed:', err);
+    showError('Connection failed: ' + err.message);
+    updateStatus('error');
+  }
+}
+
+// =====================================================
+// MESSAGE HANDLER
+// =====================================================
+function handleMessage(data) {
+  switch (data.type) {
+
+    case 'conversation_initiation_metadata': {
+      const meta = data.conversation_initiation_metadata_event || {};
+      const outFmt = meta.agent_output_audio_format || 'pcm_16000';
+      outputSampleRate = parseInt(outFmt.replace('pcm_', '')) || 16000;
+      console.log('[Session]', meta.conversation_id, 'output:', outFmt);
+      setBadge('Connected', true);
+      updateStatus('listening');
+      setMode('listening');
+      startMic();
+      break;
+    }
+
+    case 'audio': {
+      const ae = data.audio_event;
+      if (ae && ae.audio_base_64) {
+        setMode('speaking');
+        playAudioChunk(ae.audio_base_64);
+      }
+      break;
+    }
+
+    case 'agent_response':
+      if (data.agent_response_event)
+        addTranscript(data.agent_response_event.agent_response, 'agent');
+      break;
+
+    case 'user_transcript':
+      if (data.user_transcription_event)
+        addTranscript(data.user_transcription_event.user_transcript, 'user');
+      break;
+
+    case 'interruption':
+      audioQueue = [];
+      isPlaying = false;
+      targetMouthOpen = 0;
+      nextPlayTime = 0;
+      setMode('listening');
+      break;
+
+    case 'ping':
+      if (data.ping_event) {
+        const eid = data.ping_event.event_id;
+        const ms = data.ping_event.ping_ms || 0;
+        setTimeout(() => {
+          if (ws && ws.readyState === WebSocket.OPEN)
+            ws.send(JSON.stringify({ type: 'pong', event_id: eid }));
+        }, ms);
+      }
+      break;
+
+    case 'internal_tentative_agent_response':
+      setMode('speaking');
+      break;
+
+    default:
+      console.log('[WS] Unhandled:', data.type);
+  }
+}
+
+// =====================================================
+// MIC CAPTURE → PCM 16kHz 16-bit → base64
+// =====================================================
+function startMic() {
+  if (!mediaStream || !audioCtx) return;
+
+  micSource = audioCtx.createMediaStreamSource(mediaStream);
+
+  // Resample to 16kHz using an offline approach via ScriptProcessor
+  const bufSize = 4096;
+  scriptNode = audioCtx.createScriptProcessor(bufSize, 1, 1);
+
+  // We need to downsample from audioCtx.sampleRate to 16000
+  const inputRate = audioCtx.sampleRate;
+  const targetRate = 16000;
+  let resampleBuffer = [];
+
+  scriptNode.onaudioprocess = (ev) => {
+    if (isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    const input = ev.inputBuffer.getChannelData(0);
+
+    // Downsample
+    const ratio = inputRate / targetRate;
+    const outputLen = Math.floor(input.length / ratio);
+    const pcm16 = new Int16Array(outputLen);
+
+    for (let i = 0; i < outputLen; i++) {
+      const srcIdx = Math.floor(i * ratio);
+      const s = Math.max(-1, Math.min(1, input[srcIdx]));
+      pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+
+    // To base64
+    const bytes = new Uint8Array(pcm16.buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+
+    ws.send(JSON.stringify({ user_audio_chunk: btoa(bin) }));
+  };
+
+  micSource.connect(scriptNode);
+  scriptNode.connect(audioCtx.destination);
+  console.log('[Mic] Capturing at', inputRate, '→ downsampling to 16kHz');
+}
+
+function stopMic() {
+  if (scriptNode) { scriptNode.disconnect(); scriptNode = null; }
+  if (micSource) { micSource.disconnect(); micSource = null; }
+  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+}
+
+// =====================================================
+// AUDIO PLAYBACK — schedule PCM chunks seamlessly
+// =====================================================
+function playAudioChunk(b64) {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+    const int16 = new Int16Array(bytes.buffer);
+    const float32 = new Float32Array(int16.length);
+
+    let sumSq = 0;
+    for (let i = 0; i < int16.length; i++) {
+      float32[i] = int16[i] / 32768;
+      sumSq += float32[i] * float32[i];
+    }
+
+    // Drive mouth from RMS
+    const rms = Math.sqrt(sumSq / float32.length);
+    targetMouthOpen = Math.min(1, rms * 8);
+    updateVolumeBars(Math.min(1, rms * 5));
+
+    // Create buffer
+    const buf = audioCtx.createBuffer(1, float32.length, outputSampleRate);
+    buf.getChannelData(0).set(float32);
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+
+    // Schedule seamlessly
+    const now = audioCtx.currentTime;
+    const startAt = Math.max(now, nextPlayTime);
+    src.start(startAt);
+    nextPlayTime = startAt + buf.duration;
+
+    // When this chunk ends, check if more are coming
+    src.onended = () => {
+      if (audioCtx && audioCtx.currentTime >= nextPlayTime - 0.05) {
+        // No more audio scheduled — switch back to listening
+        setTimeout(() => {
+          if (audioCtx && audioCtx.currentTime >= nextPlayTime - 0.05) {
+            targetMouthOpen = 0;
+            setMode('listening');
+          }
+        }, 200);
+      }
+    };
+
+  } catch (err) {
+    console.error('[Audio] Playback error:', err);
+  }
+}
+
+// =====================================================
+// UI
+// =====================================================
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('glow-ring').className = mode;
+  const s = document.getElementById('status-text');
+  s.className = mode;
+  s.textContent = mode === 'speaking' ? 'Agent is speaking…' : 'Listening…';
+}
+
+function updateStatus(status) {
+  const el = document.getElementById('status-text');
+  const map = { connecting: 'Connecting…', listening: 'Listening…', disconnected: 'Disconnected', error: 'Connection failed' };
+  el.textContent = map[status] || status;
+  el.className = status === 'listening' ? 'listening' : '';
+}
+
+function setBadge(text, on) {
+  const b = document.getElementById('connection-badge');
+  b.textContent = text;
+  b.style.borderColor = on ? 'rgba(110,231,183,0.4)' : '';
+  b.style.color = on ? '#6ee7b7' : '';
+}
+
+function updateVolumeBars(vol) {
+  document.querySelectorAll('#vol-meter .vol-bar').forEach((bar, i) => {
+    bar.style.height = (3 + vol * (15 + Math.sin(Date.now() / 80 + i * 0.8) * 8)) + 'px';
+    bar.style.background = currentMode === 'speaking' ? 'var(--accent)' : '#60a5fa';
+  });
+}
+
+function addTranscript(text, source) {
+  if (!text) return;
+  const box = document.getElementById('transcript-box');
+  const el = document.createElement('div');
+  el.className = 'transcript-line' + (source === 'agent' ? ' agent' : '');
+  el.textContent = text;
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+  while (box.children.length > 8) box.removeChild(box.firstChild);
+}
+
+function showError(msg) {
+  const t = document.getElementById('error-toast');
+  t.textContent = msg;
+  t.classList.add('visible');
+  setTimeout(() => t.classList.remove('visible'), 6000);
+}
+
+// =====================================================
+// CONTROLS
+// =====================================================
+function toggleMute() {
+  isMuted = !isMuted;
+  document.getElementById('mic-icon').style.display = isMuted ? 'none' : 'block';
+  document.getElementById('mic-off-icon').style.display = isMuted ? 'block' : 'none';
+  document.getElementById('btn-mute').classList.toggle('muted', isMuted);
+}
+
+function endCall() {
+  if (ws) { ws.close(); ws = null; }
+  stopMic();
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  audioQueue = [];
+  nextPlayTime = 0;
+  targetMouthOpen = 0;
+  setBadge('Disconnected', false);
+  updateStatus('disconnected');
+}
+</script>
+</body>
+</html>
